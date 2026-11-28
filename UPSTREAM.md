@@ -47,6 +47,23 @@ repository that is **not shipped in the published package** (no `docs/` director
 the link is already dead for every npm consumer. The file stays byte-identical; `docs/DETAIL.md`
 carries the font-format pointer instead.
 
+## Process lifecycle (Windows)
+
+`npx` is not a program: it is a `cmd.exe` shim that resolves to `node npx-cli.js`, which resolves once
+more to `node .../aseprite-ai-artist/dist/cli.js serve`. Observed chain when DSH mounts the server:
+
+```
+dsh.exe → cmd.exe /d /s /c npx -y @pebbly/aseprite-ai-artist@0.8.4 serve
+        → node npx-cli.js → cmd.exe /d /s /c aseprite-ai-artist serve
+        → node .../cli.js serve → (child) node .../cli.js bridge --plugin-port 9931 --control-port 9932
+```
+
+The MCP client kills only the child it spawned, so on `remove_bundle` everything below the top
+`cmd.exe` is orphaned and the bridge keeps its sockets. Cleaning up needs a tree kill
+(`Stop-Process` on each matching node, or `taskkill /T /F`); restarting DSH also ends them. Any
+replacement `command`/`args` still bottoms out in a `.cmd` shim on Windows, so this cannot be
+configured away from the bundle side.
+
 ## Syncing
 
 ```sh

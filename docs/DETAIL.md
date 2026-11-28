@@ -129,6 +129,19 @@ installed (remove the `aseprite-mcp` / `aseprite-ai-artist` folder under
 `%APPDATA%\Aseprite\extensions` if you want it gone), and a running bridge exits with its last
 client or with the command above.
 
+On Windows the removal can leave the server's process chain behind: the MCP client terminates the
+`cmd.exe` it spawned, but the `npx` → `node` → `cmd` → `node` chain below it survives as orphans and
+keeps its Aseprite bridge connection. After a `remove_bundle`, check and clean up:
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+  Where-Object { $_.CommandLine -match 'aseprite-ai-artist' } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+```
+
+Restarting DSH ends them too. Upstream's stdio transport goes through a `.cmd` shim, so no
+`command`/`args` shape avoids the chain.
+
 ## Known limitations
 
 - **Specialist roles are not subagents.** Upstream describes `palette-smith`, `rig-builder`,
@@ -145,6 +158,8 @@ client or with the command above.
   the singleton ports are verified on Windows. Linux/macOS paths are untested by this change.
 - **No `pause` / dry-run switch.** The patch always starts the server when the bundle is enabled;
   remove the bundle to stop it.
+- **Uninstall may need a manual process sweep (Windows).** See the removal section above: the
+  `aseprite-ai-artist serve` chain can outlive `remove_bundle` and must be killed by hand.
 
 ## Verifying an install
 
