@@ -1,0 +1,34 @@
+{
+  "name": "aseprite-dsh",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Aseprite pixel-art workflows for DeepSeek Harness, on top of the pebbly MCP bridge",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "dsh": ">=0.2.3-alpha.2 <0.3.0"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "skills",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "LICENSE",
+    "UPSTREAM.md",
+    "UPSTREAM-LICENSE.md"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "MIT"
+}

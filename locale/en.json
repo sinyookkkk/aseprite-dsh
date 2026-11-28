@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Aseprite",
+    "description": "Pixel-art and animation workflows for Aseprite: fourteen guided skills (new, draw, shade, animate, rig, palette, tileset, export, …) driving a live Aseprite window through the pebbly MCP bridge, with the 63-file rulebook read on demand.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Aseprite 像素画",
+    "description": "Aseprite 像素画与动画工作流：14 个引导式技能（新建、绘制、明暗、动画、绑定、调色板、图块、导出……），通过 pebbly MCP 桥直接驱动正在运行的 Aseprite，并按需读取 63 条规则手册。",
+    "detail": "docs/DETAIL.md"
+  }
+}

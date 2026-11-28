@@ -1,0 +1,31 @@
+# aseprite-dsh bundle layer.
+#
+# Two rows, deliberately separate:
+#
+#   1. `aseprite-mcp` mounts the pebbly MCP server as a stdio child process.
+#      `npx` is resolved through cross-spawn by the MCP client transport, which
+#      handles the Windows `.cmd` shim (the probe in _spikes/NOTES.md records
+#      why a bare node spawn of `npx` does not). `failOnStartupError: false`
+#      keeps the session usable when npx cannot reach the registry: the tools
+#      then register late or not at all instead of refusing to boot the host.
+#   2. `aseprite-dsh` mounts this package, which registers the fourteen
+#      `aseprite-*` skills. It needs `inject: ['skills']` only; the MCP tools
+#      arrive through row 1.
+#
+# The `aseprite` serverName is what namespaces the tool names: `mcp__aseprite__draw`
+# and so on. Changing it renames every tool and breaks the skill bodies.
+- insert:
+    - id: aseprite-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: aseprite
+        transport: stdio
+        command: npx
+        args:
+          - '-y'
+          - '@pebbly/aseprite-ai-artist@0.8.4'
+          - serve
+        failOnStartupError: false
+        startupTimeoutMs: 120000
+    - id: aseprite-dsh
+      name: 'aseprite-dsh'

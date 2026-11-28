@@ -1,0 +1,10 @@
+# Store LF and check out LF everywhere. The vendored skill files are pinned by
+# SHA-256 in UPSTREAM.md, so nothing may rewrite their bytes on checkout or
+# commit; `-text` marks them as verbatim so autocrlf leaves them alone.
+* text=auto eol=lf
+*.md text eol=lf
+*.mjs text eol=lf
+*.svg text eol=lf
+skills/** -text
+UPSTREAM-LICENSE.md -text
+LICENSE -text
