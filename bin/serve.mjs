@@ -148,6 +148,7 @@ function sweep() {
   if (!isWindows) {
     const rootPid = child?.pid
     if (!Number.isInteger(rootPid)) return
+    trace(`sweep root=${rootPid} group`)
     // One `detached` spawn puts the chain in its own process group.
     try {
       process.kill(-rootPid, 'SIGKILL')
