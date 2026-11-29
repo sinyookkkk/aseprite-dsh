@@ -1,6 +1,6 @@
 {
   "name": "aseprite-dsh",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "Aseprite pixel-art workflows for DeepSeek Harness, on top of the pebbly MCP bridge",
   "exports": {
