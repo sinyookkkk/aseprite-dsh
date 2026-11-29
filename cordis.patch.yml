@@ -1,31 +1,46 @@
 # aseprite-dsh bundle layer.
 #
-# Two rows, deliberately separate:
+# Two rows, deliberately separate and deliberately in this order:
 #
-#   1. `aseprite-mcp` mounts the pebbly MCP server as a stdio child process.
-#      `npx` is resolved through cross-spawn by the MCP client transport, which
-#      handles the Windows `.cmd` shim (the probe in _spikes/NOTES.md records
-#      why a bare node spawn of `npx` does not). `failOnStartupError: false`
-#      keeps the session usable when npx cannot reach the registry: the tools
-#      then register late or not at all instead of refusing to boot the host.
-#   2. `aseprite-dsh` mounts this package, which registers the fourteen
-#      `aseprite-*` skills. It needs `inject: ['skills']` only; the MCP tools
-#      arrive through row 1.
+#   1. `aseprite-dsh` mounts this package, which installs the stdio launcher and
+#      registers the fourteen `aseprite-*` skills. It must run before row 2, or
+#      the MCP client can start before the launcher exists.
+#   2. `aseprite-mcp` mounts the pebbly MCP server as a stdio child process.
+#
+# Row 2 does not run `npx` itself. It `cd`s into the directory this package
+# installs its launcher into (`%LOCALAPPDATA%\aseprite-dsh`) and runs it with a
+# relative filename, because `cmd.exe` is needed only to expand that variable —
+# a patch file cannot know its own install path. The `cd` form is deliberate:
+# the MCP client passes each arg through Node's Windows quoting, where a `"`
+# inside an arg arrives at `cmd` escaped as `\"` and is taken literally, so a
+# quoted launcher path silently becomes a broken module path. A quote-free
+# command with the directory in `cd /d` (which accepts spaces unquoted) survives
+# both the quoting and users whose profile path contains spaces.
+# The launcher then runs the real `npx -y @pebbly/aseprite-ai-artist@0.8.4 serve`
+# and watches its own parent: when the `cmd.exe` the client spawned is killed,
+# the launcher is still alive, so it tree-kills the server instead of leaving
+# an orphaned `node → cmd → node` chain holding Aseprite's bridge ports.
+# `bin/serve.mjs` explains this in full.
+#
+# `failOnStartupError: false` keeps the session usable when npx cannot reach the
+# registry: the tools then register late or not at all instead of refusing to
+# boot the host.
 #
 # The `aseprite` serverName is what namespaces the tool names: `mcp__aseprite__draw`
 # and so on. Changing it renames every tool and breaks the skill bodies.
 - insert:
+    - id: aseprite-dsh
+      name: 'aseprite-dsh'
     - id: aseprite-mcp
       name: '@deepseek-ai/dsh-mcp-client'
       config:
         serverName: aseprite
         transport: stdio
-        command: npx
+        command: cmd
         args:
-          - '-y'
-          - '@pebbly/aseprite-ai-artist@0.8.4'
-          - serve
+          - /d
+          - /s
+          - /c
+          - cd /d %LOCALAPPDATA%\aseprite-dsh && node serve.mjs
         failOnStartupError: false
         startupTimeoutMs: 120000
-    - id: aseprite-dsh
-      name: 'aseprite-dsh'

@@ -6,12 +6,18 @@ One bundle, two layers, both host-plane (every agent preset sees them):
 
 | Layer | id | What it does |
 |---|---|---|
-| MCP client | `aseprite-mcp` | Runs `npx -y @pebbly/aseprite-ai-artist@0.8.4 serve` and names the connection **`aseprite`**, so its tools are `mcp__aseprite__*`. |
+| MCP client | `aseprite-mcp` | Runs `bin/serve.mjs` from `%LOCALAPPDATA%\aseprite-dsh`, which starts `npx -y @pebbly/aseprite-ai-artist@0.8.4 serve` and cleans up the whole chain on shutdown. The connection is named **`aseprite`**, so the tools are `mcp__aseprite__*`. |
 | Skills | `aseprite-dsh` | Registers the fourteen vendored workflows as `aseprite-<name>`. |
 
 The `serverName` is load-bearing: the skill bodies call `draw`, `look`, `preflight` by bare name and
 the preamble tells the model those are the `mcp__aseprite__*` tools. Renaming the server renames
 every tool.
+
+The launcher between the two is not decoration. Upstream's server is a nested `cmd` → `node` → `cmd`
+chain that spawns its Aseprite bridge `detached`, so the process the MCP client starts is the only one
+it can kill and the bridge survives on purpose. `bin/serve.mjs` sits at the top of that chain and
+sweeps it on every exit path; `UPSTREAM.md` describes the chain and the two upstream behaviours it
+exists for.
 
 ## Prerequisites
 
@@ -21,7 +27,7 @@ every tool.
    npx @pebbly/aseprite-ai-artist install-extension
    ```
    Without it, tools connect to nothing and every call reports Aseprite as disconnected.
-3. **Node 22.6+ on `PATH`** — upstream's `engines` floor, and `npx` is how the server starts.
+3. **Node 22.6+ on `PATH`** — upstream's `engines` floor, and what the launcher itself runs on.
 
 `npx @pebbly/aseprite-ai-artist doctor` reports each link (config dir, executable, bridge, extension
 connection, client config locations) and is the fastest way to tell which one is missing.
@@ -95,14 +101,10 @@ An older extension may still be installed — `%APPDATA%\Aseprite\extensions\ase
 as connected but nothing draws, two bridges are the usual cause: disable the old extension in
 Aseprite's *Extensions* panel (or set `ASEPRITE_MCP_PORT`) and restart Aseprite.
 
-The bridge also outlives its server for a few seconds after a hard kill. If port 9931 looks busy
-after an uninstall:
-
-```powershell
-Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
-  Where-Object { $_.CommandLine -like '*pebbly*' } |
-  ForEach-Object { taskkill /PID $_.ProcessId /T /F }
-```
+The bridge is `detached` on purpose, so it outlives the server that spawned it by design; the launcher
+kills it explicitly on the way out. If port 9931 still looks busy after an uninstall, give it a few
+seconds (the sweep runs three rounds, about 5–8 s in total) and check whether another DSH window is
+running this bundle — that window owns a bridge of its own.
 
 ## Overriding the connection
 
@@ -126,21 +128,22 @@ plugin_manager remove_bundle target / id: aseprite-dsh
 That removes both rows and the fourteen skills from the next session's catalog. Nothing was written
 outside the profile, so there is no other client config to clean up. The Aseprite extension stays
 installed (remove the `aseprite-mcp` / `aseprite-ai-artist` folder under
-`%APPDATA%\Aseprite\extensions` if you want it gone), and a running bridge exits with its last
-client or with the command above.
+`%APPDATA%\Aseprite\extensions` if you want it gone).
 
-On Windows the removal can leave the server's process chain behind: the MCP client terminates the
-`cmd.exe` it spawned, but the `npx` → `node` → `cmd` → `node` chain below it survives as orphans and
-keeps its Aseprite bridge connection. After a `remove_bundle`, check and clean up:
+The server chain stops itself. The MCP client kills the `cmd.exe` it spawned, but the launcher below it
+survives that kill and sweeps: it enumerates its own descendants through `Win32_Process` and kills them
+ancestors-first (so the server cannot re-spawn the bridge it just lost), kills any bridge whose parent
+pid is gone, and repeats the sweep three times. Five measured install/remove cycles ended with zero
+`aseprite-ai-artist` processes and both ports (9931, 9932) free about 5–8 s after `remove_bundle`,
+with no rebound afterwards.
 
-```powershell
-Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
-  Where-Object { $_.CommandLine -match 'aseprite-ai-artist' } |
-  ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-```
+Two things can still be alive when the check is made, and neither is a leak: the launcher itself, for
+the two or three seconds its last sweep is running, and a bridge belonging to *another* DSH window that
+also has this bundle enabled.
 
-Restarting DSH ends them too. Upstream's stdio transport goes through a `.cmd` shim, so no
-`command`/`args` shape avoids the chain.
+The launcher is a file, not part of the profile: `%LOCALAPPDATA%\aseprite-dsh\serve.mjs`. Removing the
+bundle leaves it in place (a few kilobytes), so that reinstalling does not have to re-derive it;
+`index.js` rewrites it on every plugin load when it differs from the bundled copy.
 
 ## Known limitations
 
@@ -154,12 +157,14 @@ Restarting DSH ends them too. Upstream's stdio transport goes through a `.cmd` s
   <https://github.com/with-pebbly/aseprite-ai-artist/blob/main/docs/TOOLS.md#font-format>. The
   vendored `SKILL.md` stays byte-identical to the pin.
 - **Rules need `mcp-resources`.** Disabling that plugin leaves the rulebook unreachable.
-- **Windows-tested only.** The Windows `npx` shim path (resolved by the MCP client's cross-spawn) and
-  the singleton ports are verified on Windows. Linux/macOS paths are untested by this change.
+- **Windows-tested only.** The launcher's sweep, the `%LOCALAPPDATA%` launcher copy and the singleton
+  ports are verified on Windows. The POSIX path (a process group killed with `SIGKILL`) is written and
+  unit-tested but has not been run on a real Linux or macOS desktop.
 - **No `pause` / dry-run switch.** The patch always starts the server when the bundle is enabled;
   remove the bundle to stop it.
-- **Uninstall may need a manual process sweep (Windows).** See the removal section above: the
-  `aseprite-ai-artist serve` chain can outlive `remove_bundle` and must be killed by hand.
+- **The launcher writes one file outside the profile.** `%LOCALAPPDATA%\aseprite-dsh\serve.mjs`, a few
+  kilobytes, rewritten only when it is stale. It has to live somewhere the MCP row can invoke without
+  quoting (see `UPSTREAM.md`), and a profile path is not stable enough across reinstalls.
 
 ## Verifying an install
 

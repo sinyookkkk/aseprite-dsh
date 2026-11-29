@@ -53,16 +53,38 @@ carries the font-format pointer instead.
 more to `node .../aseprite-ai-artist/dist/cli.js serve`. Observed chain when DSH mounts the server:
 
 ```
-dsh.exe → cmd.exe /d /s /c npx -y @pebbly/aseprite-ai-artist@0.8.4 serve
+dsh.exe → cmd.exe /d /s /c "cd /d %LOCALAPPDATA%\aseprite-dsh && node serve.mjs"
+        → node serve.mjs (this bundle's launcher)
+        → cmd.exe /d /s /c npx -y @pebbly/aseprite-ai-artist@0.8.4 serve
         → node npx-cli.js → cmd.exe /d /s /c aseprite-ai-artist serve
-        → node .../cli.js serve → (child) node .../cli.js bridge --plugin-port 9931 --control-port 9932
+        → node .../cli.js serve → (child, detached) node .../cli.js bridge --plugin-port 9931 --control-port 9932
 ```
 
-The MCP client kills only the child it spawned, so on `remove_bundle` everything below the top
-`cmd.exe` is orphaned and the bridge keeps its sockets. Cleaning up needs a tree kill
-(`Stop-Process` on each matching node, or `taskkill /T /F`); restarting DSH also ends them. Any
-replacement `command`/`args` still bottoms out in a `.cmd` shim on Windows, so this cannot be
-configured away from the bundle side.
+Two upstream behaviours make this chain outlive its owner, and both are handled by the launcher:
+
+- **The bridge is spawned `detached: true`** (`dist/bridge/client.js`, `spawnBridge`), explicitly so it
+  "survives this MCP process", and the server re-spawns it after a reconnect. A `taskkill /T` races
+  that spawn and leaves the bridge holding both ports.
+- **Server generations die on their own.** DSH closes the server's stdin when it reloads the MCP row;
+  the server exits cleanly (code 0) and its bridge stays behind, parented to a pid that no longer
+  exists.
+
+`bin/serve.mjs` is the answer to both: the client kills its direct child (`cmd.exe`), and the launcher
+— a Node process — survives long enough to sweep. It enumerates its own descendants through
+`Win32_Process`, kills ancestors before children so a dying server cannot replace its bridge, and also
+kills any bridge whose parent pid is gone, which is how a previous generation's leftover is reached
+from a later one. It does this on every exit path (parent gone, SIGTERM/SIGINT, and a child that
+exited on its own), repeats the sweep three times because a process can appear between a listing and
+the kill, and sweeps once at startup for a generation whose launcher was killed with it.
+
+Measured: five install/remove cycles, the chain (7 processes, 2 listening ports) reaches zero
+processes and zero ports about 5–8 s after `remove_bundle`, and stays there.
+
+The launcher has to live outside the profile: the patch invokes `node serve.mjs` from
+`%LOCALAPPDATA%\aseprite-dsh`, where `index.js` copies it on every plugin load (rewriting it only when
+the bytes differ). Inside the profile the path would contain no spaces today but the MCP row would
+still have to quote it, and Node's Windows argument escaping turns `"` into `\"`, which `cmd` passes
+through literally — that is why the row is the quote-free `cd /d … && node serve.mjs` form.
 
 ## Syncing
 

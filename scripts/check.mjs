@@ -55,6 +55,25 @@ const patch = readFileSync(join(ROOT, 'cordis.patch.yml'), 'utf8')
 check(/serverName:\s*aseprite\b/.test(patch), 'cordis.patch.yml: serverName must be aseprite')
 check(patch.includes('@pebbly/aseprite-ai-artist@0.8.4'), 'cordis.patch.yml: upstream version pin is missing')
 
+// The MCP row must start the launcher, not npx: `bin/serve.mjs` is what turns
+// "the client killed cmd.exe and left a node chain behind" into a clean stop.
+const launcher = join(ROOT, 'bin', 'serve.mjs')
+check(existsSync(launcher), 'bin/serve.mjs is missing')
+check(pkg.files?.includes('bin'), 'package.json: files must ship bin/')
+check(
+  /command:\s*cmd\b/.test(patch) && patch.includes('cd /d %LOCALAPPDATA%\\aseprite-dsh && node serve.mjs'),
+  'cordis.patch.yml: the MCP row must cd into %LOCALAPPDATA%\\aseprite-dsh and run the launcher',
+)
+check(!patch.includes('node "'), 'cordis.patch.yml: the launcher path must not be quoted (cmd sees \\" literally)')
+check(
+  !/^\s*command:\s*npx\b/m.test(patch),
+  'cordis.patch.yml: the MCP row must not spawn npx directly (leaves a process chain behind)',
+)
+// Row order matters: the host row installs the launcher the MCP row runs.
+const hostRow = patch.indexOf("id: aseprite-dsh\n")
+const mcpRow = patch.indexOf("id: aseprite-mcp\n")
+check(hostRow !== -1 && mcpRow !== -1 && hostRow < mcpRow, 'cordis.patch.yml: aseprite-dsh must come before aseprite-mcp')
+
 for (const locale of readdirSync(join(ROOT, 'locale'))) {
   const file = join(ROOT, 'locale', locale)
   const json = JSON.parse(readFileSync(file, 'utf8'))

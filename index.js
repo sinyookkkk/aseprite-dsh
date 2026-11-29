@@ -17,7 +17,8 @@
  * The `skills/*\/SKILL.md` files are copied verbatim from upstream; see
  * UPSTREAM.md. Do not edit them in place.
  */
-import { readFileSync, readdirSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -32,6 +33,50 @@ export const PREFIX = 'aseprite-'
 const ROOT = dirname(fileURLToPath(import.meta.url))
 const SKILLS_ROOT = join(ROOT, 'skills')
 const SOURCE = 'aseprite-dsh'
+/** Directory name the launcher is installed under, inside the user's data dir. */
+export const LAUNCHER_DIRNAME = 'aseprite-dsh'
+const LAUNCHER_SOURCE = join(ROOT, 'bin', 'serve.mjs')
+
+/**
+ * Where the stdio launcher is installed for the profile to run.
+ *
+ * The bundle patch starts `cmd /d /s /c "cd /d %LOCALAPPDATA%\aseprite-dsh && node serve.mjs"`,
+ * because a patch file cannot know where it was installed but `cmd.exe` can
+ * expand an environment variable. The `cd` form keeps the row quote-free: Node's
+ * Windows argument escaping turns a `"` inside an arg into `\"`, which `cmd`
+ * takes literally, so a quoted path would silently become a broken module path.
+ * `bin/serve.mjs` ships in the package and is copied out on load, so the
+ * launcher always matches the bundle version.
+ */
+export function launcherPath(env = process.env, platform = process.platform) {
+  const base =
+    env.LOCALAPPDATA ??
+    (platform === 'win32'
+      ? join(homedir(), 'AppData', 'Local')
+      : (env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share')))
+  return join(base, LAUNCHER_DIRNAME, 'serve.mjs')
+}
+
+/**
+ * Copy `bin/serve.mjs` to {@link launcherPath} when it is missing or stale.
+ * Returns the installed path. Best-effort: a read-only profile must not stop
+ * the skills from registering.
+ */
+export function ensureLauncher(log = () => {}) {
+  const target = launcherPath()
+  const source = readFileSync(LAUNCHER_SOURCE, 'utf8')
+  let installed = null
+  try {
+    installed = readFileSync(target, 'utf8')
+  } catch {
+    installed = null
+  }
+  if (installed === source) return target
+  mkdirSync(dirname(target), { recursive: true })
+  writeFileSync(target, source)
+  log(`aseprite-dsh: launcher installed at ${target}`)
+  return target
+}
 
 /** Upstream skill directories, sorted; the source of truth for legal names. */
 function skillDirs() {
@@ -127,6 +172,11 @@ export function withFiles(body, dir) {
 
 /** Register the bundled skills on the host plane. */
 export function apply(ctx) {
+  try {
+    ensureLauncher((line) => process.stderr.write(`${line}\n`))
+  } catch (error) {
+    process.stderr.write(`aseprite-dsh: could not install the launcher: ${String(error)}\n`)
+  }
   const names = skillDirs()
   for (const skill of loadSkills()) {
     ctx.skills.register({

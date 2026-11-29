@@ -5,8 +5,9 @@ Aseprite pixel-art and animation workflows for **DeepSeek Harness**, on top of t
 
 Installing the bundle does two things at once:
 
-1. **Mounts the MCP server** — a stdio child running `npx -y @pebbly/aseprite-ai-artist@0.8.4 serve`,
-   which exposes 18 tools under `mcp__aseprite__*` (`draw`, `look`, `preflight`, `validate`, …).
+1. **Mounts the MCP server** — a stdio child running the bundle's launcher, which starts
+   `npx -y @pebbly/aseprite-ai-artist@0.8.4 serve` and stops the whole process chain when the client
+   goes away. It exposes 18 tools under `mcp__aseprite__*` (`draw`, `look`, `preflight`, `validate`, …).
 2. **Registers fourteen skills** — `aseprite-new`, `aseprite-draw`, `aseprite-shade`,
    `aseprite-animate`, `aseprite-rig`, `aseprite-palette`, `aseprite-tileset`, `aseprite-export`,
    `aseprite-review`, `aseprite-fix`, `aseprite-concept`, `aseprite-brief`, `aseprite-submit`,
@@ -45,7 +46,7 @@ Aseprite window that is open. One tool call is one undo step.
 ## Requirements and limits
 
 - Aseprite **1.3+**, and the pebbly extension installed inside Aseprite.
-- Node **22.6+** on `PATH` (the server runs through `npx`).
+- Node **22.6+** on `PATH` (the launcher is a Node script and the server runs through `npx`).
 - Aseprite must be **open** for the drawing tools; with it closed the tools are still listed and
   return a readable "not connected" error instead of taking the session down.
 - The first `npx` start downloads the package (tens of seconds). `startupTimeoutMs` is 120 s.
